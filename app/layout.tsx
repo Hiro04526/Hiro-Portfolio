@@ -5,6 +5,7 @@ import "@fontsource-variable/dm-sans";
 import "@fontsource-variable/jetbrains-mono";
 import { ThemeProvider } from "next-themes";
 import { site } from "@/lib/data";
+import { MotionProvider } from "@/components/motion-provider";
 
 export const metadata: Metadata = {
   title: site.title,
@@ -37,7 +38,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     >
       <body>
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-          {children}
+          <MotionProvider>{children}</MotionProvider>
         </ThemeProvider>
       </body>
     </html>
