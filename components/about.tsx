@@ -5,10 +5,10 @@ import { Reveal } from "@/components/reveal";
 
 export function About() {
   return (
-    <section id="about" className="section border-t border-line bg-surface/50">
+    <section id="about" className="section border-t border-line bg-surface/60 backdrop-blur-sm">
       <div className="container grid items-center gap-12 md:grid-cols-12 md:gap-16">
         <Reveal className="md:col-span-5">
-          <div className="relative mx-auto aspect-[4/5] max-w-sm overflow-hidden rounded-2xl border border-line">
+          <div className="relative mx-auto aspect-[4/5] max-w-sm overflow-hidden rounded-2xl border border-line shadow-xl shadow-ink/10">
             <Image
               src="/assets/myimage.JPG"
               alt="Portrait of Hiro Ishikawa"
