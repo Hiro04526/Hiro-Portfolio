@@ -14,12 +14,6 @@ export function Hero() {
 
   return (
     <section id="top" className="relative overflow-hidden pt-32 pb-20 md:pt-44 md:pb-28">
-      <div className="bg-dots pointer-events-none absolute inset-0 -z-10" aria-hidden />
-      <div
-        className="pointer-events-none absolute -top-40 left-1/2 -z-10 h-[420px] w-[720px] -translate-x-1/2 rounded-full bg-accent/15 blur-3xl"
-        aria-hidden
-      />
-
       <div className="container">
         <motion.div {...fade(0)} className="mb-8 inline-flex items-center gap-2.5 rounded-full border border-line bg-surface/70 px-3.5 py-1.5">
           <span className="relative flex h-2 w-2">

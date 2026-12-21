@@ -59,7 +59,7 @@ export function Contact() {
   };
 
   return (
-    <section id="contact" className="section border-t border-line bg-surface/50">
+    <section id="contact" className="section border-t border-line bg-surface/60 backdrop-blur-sm">
       <div className="container grid gap-12 md:grid-cols-12 md:gap-16">
         <Reveal className="md:col-span-5">
           <p className="eyebrow mb-3">04 — Contact</p>

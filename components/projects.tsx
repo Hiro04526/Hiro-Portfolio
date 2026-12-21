@@ -21,7 +21,7 @@ export function Projects() {
                 <div
                   className={`md:col-span-7 ${i % 2 === 1 ? "md:order-2" : ""}`}
                 >
-                  <div className="group overflow-hidden rounded-2xl border border-line bg-surface">
+                  <div className="group overflow-hidden rounded-2xl border border-line bg-surface shadow-xl shadow-ink/10 ring-1 ring-ink/5">
                     <div className="relative aspect-[16/10]">
                       <Image
                         src={p.image}
