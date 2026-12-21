@@ -1,7 +1,8 @@
 import Image from "next/image";
-import { ArrowUpRight, Check } from "lucide-react";
+import { ArrowUpRight, Check, Swords } from "lucide-react";
 import { projects } from "@/lib/data";
 import { Reveal } from "@/components/reveal";
+import { Tilt } from "@/components/tilt";
 
 export function Projects() {
   return (
@@ -18,20 +19,18 @@ export function Projects() {
           {projects.map((p, i) => (
             <Reveal key={p.id}>
               <article className="grid items-center gap-8 md:grid-cols-12 md:gap-12">
-                <div
-                  className={`md:col-span-7 ${i % 2 === 1 ? "md:order-2" : ""}`}
-                >
-                  <div className="group overflow-hidden rounded-2xl border border-line bg-surface shadow-xl shadow-ink/10 ring-1 ring-ink/5">
+                <div className={`md:col-span-7 ${i % 2 === 1 ? "md:order-2" : ""}`}>
+                  <Tilt className="group overflow-hidden rounded-2xl border border-line bg-surface shadow-xl shadow-ink/10 ring-1 ring-ink/5">
                     <div className="relative aspect-[16/10]">
                       <Image
                         src={p.image}
                         alt={`${p.title} screenshot`}
                         fill
                         sizes="(min-width: 768px) 58vw, 100vw"
-                        className="object-cover object-top transition-transform duration-700 group-hover:scale-[1.03]"
+                        className="object-cover object-top transition-transform duration-700 group-hover:scale-[1.04]"
                       />
                     </div>
-                  </div>
+                  </Tilt>
                 </div>
 
                 <div className={`md:col-span-5 ${i % 2 === 1 ? "md:order-1" : ""}`}>
@@ -52,6 +51,14 @@ export function Projects() {
                       </li>
                     ))}
                   </ul>
+
+                  <div className="mt-5 flex gap-3 rounded-xl border border-accent/30 bg-accent/5 p-3.5 text-sm">
+                    <Swords className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden />
+                    <p>
+                      <span className="eyebrow mr-2 !text-accent">Boss fight</span>
+                      {p.boss}
+                    </p>
+                  </div>
 
                   <div className="mt-6 flex flex-wrap gap-2">
                     {p.stack.map((s) => (

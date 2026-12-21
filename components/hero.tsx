@@ -3,7 +3,9 @@
 import { motion } from "framer-motion";
 import { ArrowDown, Download } from "lucide-react";
 import { FaGithub, FaLinkedin } from "react-icons/fa";
-import { site } from "@/lib/data";
+import { nowLines, site } from "@/lib/data";
+import { RotatingText } from "@/components/rotating-text";
+import { Stickers } from "@/components/stickers";
 
 export function Hero() {
   const fade = (delay: number) => ({
@@ -14,7 +16,8 @@ export function Hero() {
 
   return (
     <section id="top" className="relative overflow-hidden pt-32 pb-20 md:pt-44 md:pb-28">
-      <div className="container">
+      <div className="container relative">
+        <Stickers />
         <motion.div {...fade(0)} className="mb-8 inline-flex items-center gap-2.5 rounded-full border border-line bg-surface/70 px-3.5 py-1.5">
           <span className="relative flex h-2 w-2">
             <span className="absolute inline-flex h-full w-full animate-pulse-dot rounded-full bg-emerald-500" />
@@ -37,6 +40,11 @@ export function Hero() {
 
         <motion.p {...fade(0.2)} className="mt-7 max-w-2xl text-lg leading-relaxed text-muted md:text-xl">
           {site.intro}
+        </motion.p>
+
+        <motion.p {...fade(0.24)} className="mt-6 font-mono text-sm text-muted">
+          <span className="mr-2 text-accent">▸ now:</span>
+          <RotatingText lines={nowLines} />
         </motion.p>
 
         <motion.div {...fade(0.28)} className="mt-10 flex flex-wrap items-center gap-3">

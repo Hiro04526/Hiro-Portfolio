@@ -17,10 +17,10 @@
     --accent-ink: 0 0% 100%;
 
     /* background orbs: violet, pink, cyan, amber */
-    --orb-1: 262 90% 68%;
-    --orb-2: 330 90% 72%;
-    --orb-3: 190 90% 58%;
-    --orb-4: 38 96% 60%;
+    --orb-1: 262 90% 66%;
+    --orb-2: 282 85% 70%;
+    --orb-3: 242 85% 70%;
+    --orb-4: 294 80% 74%;
     --orb-opacity: 0.42;
     --dot-opacity: 0.16;
     --grain-opacity: 0.05;
@@ -36,9 +36,9 @@
     --accent-ink: 250 24% 8%;
 
     --orb-1: 262 90% 62%;
-    --orb-2: 320 85% 58%;
-    --orb-3: 195 90% 48%;
-    --orb-4: 32 95% 54%;
+    --orb-2: 280 85% 54%;
+    --orb-3: 238 85% 58%;
+    --orb-4: 292 80% 52%;
     --orb-opacity: 0.26;
     --dot-opacity: 0.1;
     --grain-opacity: 0.07;
@@ -87,7 +87,7 @@
   }
 
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-medium transition-all duration-200;
+    @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-medium transition-all duration-200 active:scale-95;
   }
 
   .btn-primary {
@@ -180,4 +180,27 @@
   transition: opacity 0.6s ease;
   background: radial-gradient(circle, hsl(var(--accent) / 0.2), transparent 62%);
   will-change: transform;
+}
+
+/* ---------- Stickers ---------- */
+.floaty {
+  animation: floaty 6s ease-in-out infinite;
+}
+@keyframes floaty {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+.sticker {
+  display: grid;
+  place-items: center;
+  width: 68px;
+  height: 68px;
+  border-radius: 22px;
+  border: 4px solid hsl(var(--bg));
+  box-shadow: 0 0 0 1.5px hsl(var(--ink) / 0.14), 0 14px 26px -10px hsl(var(--accent) / 0.6);
+  transform: rotate(var(--r, 0deg));
+  transition: transform 0.25s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.sticker:hover {
+  transform: rotate(0deg) scale(1.15);
 }
