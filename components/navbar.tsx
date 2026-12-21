@@ -1,92 +1,98 @@
-"use client"
+"use client";
 
-import { useState, useEffect } from "react"
-import Link from "next/link"
-import { motion, LayoutGroup } from "framer-motion"
-import { cn } from "@/lib/utils"
-import { Button } from "@/components/ui/button"
-import { Menu, Moon, Sun } from "lucide-react"
-import { useTheme } from "next-themes"
-import Image from 'next/image'
+import { useEffect, useState } from "react";
+import { Menu, Moon, Sun, X } from "lucide-react";
+import { useTheme } from "next-themes";
+import { cn } from "@/lib/utils";
+import { nav, site } from "@/lib/data";
 
 export function Navbar() {
-  const [isScrolled, setIsScrolled] = useState(false)
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
-  const [mounted, setMounted] = useState(false)
-  const { theme, setTheme } = useTheme()
+  const [scrolled, setScrolled] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const { resolvedTheme, setTheme } = useTheme();
 
   useEffect(() => {
-    setMounted(true)
-    const handleScroll = () => {
-      setIsScrolled(window.scrollY > 50)
-    }
-    window.addEventListener("scroll", handleScroll)
-    return () => window.removeEventListener("scroll", handleScroll)
-  }, [])
+    setMounted(true);
+    const onScroll = () => setScrolled(window.scrollY > 12);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
-  if (!mounted) return null
+  const isDark = resolvedTheme === "dark";
 
   return (
-    <LayoutGroup>
-      <motion.nav
-        initial={{ y: -100 }}
-        animate={{ y: 0 }}
-        className={cn(
-          "fixed top-0 z-50 w-full transition-all duration-300 bg-transparent backdrop-blur-sm"
-        )}
-      >
-        <div className="container mx-auto px-4">
-          <div className="flex h-16 items-center justify-between">
-            <div className="w-8 h-8 relative transition-opacity">
-              <Image
-                src="/assets/favicon.ico"
-                alt="Logo"
-                fill
-                loading="lazy"
-                quality={70}
-                className="object-contain"
-              />
-            </div>
-            {/* Right Controls */}
-            <div className="flex items-center space-x-4">
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Toggle theme"
-                onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              >
-                {theme === "dark" ? (
-                  <Sun className="h-5 w-5" />
-                ) : (
-                  <Moon className="h-5 w-5" />
-                )}
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="md:hidden"
-                onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              >
-                <Menu className="h-5 w-5" />
-              </Button>
-            </div>
-          </div>
-        </div>
+    <header
+      className={cn(
+        "fixed inset-x-0 top-0 z-50 transition-all duration-300",
+        scrolled || open ? "border-b border-line bg-bg/80 backdrop-blur-md" : "border-b border-transparent"
+      )}
+    >
+      <div className="container flex h-16 items-center justify-between">
+        <a href="#top" className="font-display text-lg font-semibold tracking-tight">
+          {site.shortName}
+          <span className="text-accent">.</span>
+        </a>
 
-        {/* Mobile Menu */}
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{
-            opacity: isMobileMenuOpen ? 1 : 0,
-            y: isMobileMenuOpen ? 0 : -20,
-          }}
-          className={cn(
-            "absolute top-16 left-0 right-0 bg-background/95 backdrop-blur-md shadow-lg md:hidden",
-            !isMobileMenuOpen && "hidden"
-          )}
-        >
-        </motion.div>
-      </motion.nav>
-    </LayoutGroup>
-  )
+        <nav aria-label="Primary" className="hidden items-center gap-8 md:flex">
+          {nav.map((item) => (
+            <a
+              key={item.href}
+              href={item.href}
+              className="text-sm text-muted transition-colors hover:text-ink"
+            >
+              {item.label}
+            </a>
+          ))}
+        </nav>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-label="Toggle color theme"
+            onClick={() => setTheme(isDark ? "light" : "dark")}
+            className="grid h-9 w-9 place-items-center rounded-full text-muted transition-colors hover:bg-surface hover:text-ink"
+          >
+            {mounted && isDark ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
+          </button>
+          <a href={site.resume} target="_blank" rel="noopener noreferrer" className="btn-ghost hidden !py-1.5 sm:inline-flex">
+            Resume
+          </a>
+          <button
+            type="button"
+            aria-label={open ? "Close menu" : "Open menu"}
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+            className="grid h-9 w-9 place-items-center rounded-full text-muted hover:bg-surface hover:text-ink md:hidden"
+          >
+            {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
+        </div>
+      </div>
+
+      {open && (
+        <nav aria-label="Mobile" className="container flex flex-col gap-1 pb-5 md:hidden">
+          {nav.map((item) => (
+            <a
+              key={item.href}
+              href={item.href}
+              onClick={() => setOpen(false)}
+              className="rounded-lg px-3 py-3 text-base text-ink hover:bg-surface"
+            >
+              {item.label}
+            </a>
+          ))}
+          <a
+            href={site.resume}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-lg px-3 py-3 text-base text-accent hover:bg-surface"
+          >
+            Resume ↗
+          </a>
+        </nav>
+      )}
+    </header>
+  );
 }

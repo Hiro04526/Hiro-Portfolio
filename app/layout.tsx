@@ -1,58 +1,43 @@
-import './globals.css';
-import type { Metadata } from 'next';
-import { Inter } from 'next/font/google';
-import { ThemeProvider } from '@/components/theme-provider';
-import { Footer } from '@/components/footer';
-import { Toaster } from '@/components/ui/toaster';
-import { AdminProvider } from "@/app/context/AdminContext";
-
-const inter = Inter({ subsets: ['latin'] });
+import "./globals.css";
+import type { Metadata, Viewport } from "next";
+import "@fontsource-variable/bricolage-grotesque";
+import "@fontsource-variable/dm-sans";
+import "@fontsource-variable/jetbrains-mono";
+import { ThemeProvider } from "next-themes";
+import { site } from "@/lib/data";
 
 export const metadata: Metadata = {
-  title: "Hiro Ishikawa's Portfolio",
-  description: "Explore Hiro's work, skills, and side projects.",
-  metadataBase: new URL('https://hiro-ishikawa-portfolio.vercel.app'),
-  icons: {
-    icon: '/assets/favicon.ico',
-  },
+  title: site.title,
+  description: site.description,
+  metadataBase: new URL(site.url),
+  icons: { icon: "/assets/favicon.ico" },
   openGraph: {
-    title: "Hiro Ishikawa's Portfolio",
-    description: "Explore Hiro's work, skills, and side projects.",
-    url: "https://hiro-ishikawa-portfolio.vercel.app",
-    siteName: "Hiro Ishikawa's Portfolio",
-    images: [
-      {
-        url: "/assets/og-image.png", 
-        width: 1200,
-        height: 630,
-        alt: "Hiro Ishikawa's Portfolio",
-      },
-    ],
+    title: site.title,
+    description: site.description,
+    url: site.url,
+    siteName: site.title,
+    images: [{ url: "/assets/og-image.png", width: 1200, height: 630, alt: site.title }],
     type: "website",
   },
+  twitter: { card: "summary_large_image", title: site.title, description: site.description },
 };
 
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#faf8f4" },
+    { media: "(prefers-color-scheme: dark)", color: "#0e0d14" },
+  ],
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body className={inter.className}>
-        <ThemeProvider
-          attribute="class"
-          defaultTheme="system"
-          enableSystem
-          disableTransitionOnChange
-        >
-          <AdminProvider>
-            <div className="relative min-h-screen">
-              <main>{children}</main>
-              <Footer />
-            </div>
-            <Toaster />
-          </AdminProvider>
+    <html
+      lang="en"
+      suppressHydrationWarning
+    >
+      <body>
+        <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+          {children}
         </ThemeProvider>
       </body>
     </html>
