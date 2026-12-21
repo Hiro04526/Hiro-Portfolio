@@ -12,7 +12,7 @@ export const site = {
   availability: "Open to full-time software roles",
   headline: ["I build web products that are", "fast to use and fun to look at."],
   intro:
-    "BS Computer Science graduate from De La Salle University — Software Technology major, Data Science minor. I like turning rough ideas into polished, working software, from the database to the last pixel.",
+    "BS Computer Science graduate from De La Salle University — Software Technology major, Data Science minor. I like turning rough ideas into polished, working software, from the database to the last pixel. Easy to work with, serious about shipping.",
   socials: {
     github: "https://github.com/Hiro04526",
     linkedin: "", // add your LinkedIn URL to show it
@@ -37,6 +37,7 @@ export type Project = {
   highlights: string[];
   stack: string[];
   links: { label: string; href: string }[];
+  boss: string; // the "boss fight": the hardest problem in the project
   status?: string;
 };
 
@@ -57,6 +58,7 @@ export const projects: Project[] = [
     ],
     stack: ["Next.js", "TypeScript", "Supabase", "Google OAuth", "Spotify API"],
     links: [{ label: "Live site", href: "https://greengiantfm.netlify.app" }],
+    boss: "Making Spotify, Google OAuth and drag-and-drop content management feel like one smooth system.",
     status: "In progress",
   },
   {
@@ -73,6 +75,7 @@ export const projects: Project[] = [
       "Focused on user interaction, performance, and scalability",
     ],
     stack: ["Next.js", "TypeScript", "Supabase", "Tailwind CSS"],
+    boss: "Moving a legacy MongoDB app to Supabase and a modern stack without breaking what already worked.",
     links: [{ label: "Live site", href: "https://mc-forum.vercel.app/" }],
   },
 ];
@@ -101,5 +104,29 @@ export const education = {
   degree: "BS Computer Science",
   detail: "Major in Software Technology · Minor in Data Science",
 };
+
+// Rotating "now" line under the hero intro. Edit these freely, they're just text.
+export const nowLines = [
+  "polishing a Next.js radio station site",
+  "designing game systems for fun",
+  "sweating the small UI details",
+  "looking for my first full-time dev role",
+];
+
+// "How I work": short reliability signals shown in About.
+export const workStyle = [
+  {
+    title: "QA instincts",
+    body: "I've worked in software QA, so I try to break my own work before anyone else has to.",
+  },
+  {
+    title: "Design brain",
+    body: "UX and systems design experience means I think about the person using it, not just the code.",
+  },
+  {
+    title: "Chill, not careless",
+    body: "Low-drama collaborator: I communicate early, ask good questions and ship what I say I will.",
+  },
+];
 
 export const interests = ["Gaming", "Reading", "Startup culture", "Coding for fun"];

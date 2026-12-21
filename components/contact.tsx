@@ -4,6 +4,7 @@ import { useState } from "react";
 import emailjs from "@emailjs/browser";
 import { CheckCircle2, Loader2, Send } from "lucide-react";
 import { site } from "@/lib/data";
+import { confetti } from "@/lib/confetti";
 import { Reveal } from "@/components/reveal";
 
 // EmailJS IDs are public by design. They default to the values from the original site,
@@ -51,6 +52,7 @@ export function Contact() {
         PUBLIC_KEY
       );
       setStatus("sent");
+      confetti();
       setValues({ name: "", email: "", message: "" });
     } catch (err) {
       console.error("EmailJS error:", err);
@@ -84,8 +86,8 @@ export function Contact() {
           {status === "sent" ? (
             <div role="status" className="rounded-2xl border border-line bg-bg p-10 text-center">
               <CheckCircle2 className="mx-auto mb-4 h-12 w-12 text-accent" aria-hidden />
-              <h3 className="font-display text-2xl font-semibold">Message sent</h3>
-              <p className="mt-2 text-muted">Thanks for reaching out — I&apos;ll get back to you soon.</p>
+              <h3 className="font-display text-2xl font-semibold">Message sent. Nice!</h3>
+              <p className="mt-2 text-muted">Thanks for reaching out. I&apos;ll get back to you soon.</p>
               <button type="button" onClick={() => setStatus("idle")} className="btn-ghost mt-6">
                 Send another
               </button>

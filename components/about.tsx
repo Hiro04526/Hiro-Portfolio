@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { GraduationCap } from "lucide-react";
-import { education, interests } from "@/lib/data";
+import { education, interests, workStyle } from "@/lib/data";
 import { Reveal } from "@/components/reveal";
 
 export function About() {
@@ -8,7 +8,7 @@ export function About() {
     <section id="about" className="section border-t border-line bg-surface/60 backdrop-blur-sm">
       <div className="container grid items-center gap-12 md:grid-cols-12 md:gap-16">
         <Reveal className="md:col-span-5">
-          <div className="relative mx-auto aspect-[4/5] max-w-sm overflow-hidden rounded-2xl border border-line shadow-xl shadow-ink/10">
+          <div className="relative mx-auto aspect-[4/5] max-w-sm -rotate-2 overflow-hidden rounded-2xl border-4 border-bg shadow-xl shadow-accent/20 ring-1 ring-ink/10 transition-transform duration-300 hover:rotate-0">
             <Image
               src="/assets/myimage.JPG"
               alt="Portrait of Hiro Ishikawa"
@@ -31,12 +31,24 @@ export function About() {
               that holds up, or bringing a technical idea to life in a way people enjoy using.
             </p>
             <p>
-              I work across the stack, from data models and auth to interaction design and motion,
-              and I care about the details that make software feel finished.
+              Easy to work with, serious about the details. I work across the stack, from data models
+              and auth to interaction design and motion.
             </p>
           </div>
 
-          <div className="mt-8 flex items-start gap-4 rounded-xl border border-line bg-bg p-5">
+          <div className="mt-8 grid gap-3 sm:grid-cols-3">
+            {workStyle.map((w) => (
+              <div
+                key={w.title}
+                className="rounded-xl border border-line bg-bg p-4 transition-transform duration-200 hover:-translate-y-1"
+              >
+                <p className="font-display font-semibold text-accent">{w.title}</p>
+                <p className="mt-1.5 text-sm leading-relaxed text-muted">{w.body}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-6 flex items-start gap-4 rounded-xl border border-line bg-bg p-5">
             <GraduationCap className="mt-0.5 h-5 w-5 shrink-0 text-accent" aria-hidden />
             <div>
               <p className="font-medium">{education.degree}</p>
