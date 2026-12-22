@@ -17,7 +17,7 @@ export function needsPad(p: Puzzle): boolean {
   return p.sandwiches.length > 0 || p.littleKillers.length > 0;
 }
 
-function Line({ cells, className, w, op }: { cells: number[]; className: string; w: number; op: number }) {
+function Line({ cells, className, w, op, dash }: { cells: number[]; className: string; w: number; op: number; dash?: string }) {
   return (
     <polyline
       points={cells.map((c) => `${X(c)},${Y(c)}`).join(" ")}
@@ -26,6 +26,7 @@ function Line({ cells, className, w, op }: { cells: number[]; className: string;
       strokeWidth={w}
       strokeLinecap="round"
       strokeLinejoin="round"
+      strokeDasharray={dash}
       className={className}
       opacity={op}
     />
@@ -65,6 +66,7 @@ export function UnderLayer({ puzzle: p }: { puzzle: Puzzle }) {
     p.betweens.length ||
     p.lockouts.length ||
     p.zippers.length ||
+    p.equalSums.length ||
     p.parity.some(Boolean);
   if (!any) return null;
   return (
@@ -92,10 +94,13 @@ export function UnderLayer({ puzzle: p }: { puzzle: Puzzle }) {
         <Line key={`r${k}`} cells={l} className="text-fuchsia-500" w={0.22} op={0.4} />
       ))}
       {p.zippers.map((l, k) => (
-        <g key={`z${k}`} className="text-amber-500">
-          <Line cells={l} className="" w={0.2} op={0.5} />
+        <g key={`z${k}`} className="text-purple-400">
+          <Line cells={l} className="" w={0.2} op={0.8} dash="0.32 0.22" />
           <circle cx={X(l[(l.length - 1) / 2])} cy={Y(l[(l.length - 1) / 2])} r="0.3" stroke="currentColor" strokeWidth="0.07" style={bgFill} />
         </g>
+      ))}
+      {p.equalSums.map((segs, k) => (
+        <Line key={`e${k}`} cells={segs.flat()} className="text-blue-500" w={0.2} op={0.8} dash="0.32 0.22" />
       ))}
       {p.betweens.map((l, k) => {
         const a = l[0];

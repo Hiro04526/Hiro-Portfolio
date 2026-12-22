@@ -294,48 +294,69 @@ function makeZippers(sol: number[], rng: () => number, taken: Set<number>, want:
   return out;
 }
 
+/** Equal-sum lines: one path whose runs inside each 3x3 box (segments, in path order) all share one total. */
 function makeEqualSums(sol: number[], rng: () => number, blocked: Set<number>): number[][][] {
-  const sets: number[][][] = [];
-  const blockedLocal = new Set(blocked);
-  for (let round = 0; round < 2; round++) {
-    const groups: { cells: number[]; sum: number }[] = [];
-    for (let att = 0; att < 500; att++) {
-      const start = Math.floor(rng() * 81);
-      if (blockedLocal.has(start)) continue;
-      const cells = [start];
-      const goal = 2 + Math.floor(rng() * 2);
-      while (cells.length < goal) {
-        const opts = [...new Set(cells.flatMap((c) => ORTH[c]))].filter((n) => !blockedLocal.has(n) && !cells.includes(n));
-        if (!opts.length) break;
-        cells.push(pick(opts, rng));
-      }
-      if (cells.length < 2) continue;
-      groups.push({ cells: cells.sort((a, b) => a - b), sum: cells.reduce((t, c) => t + sol[c], 0) });
-    }
-    const bySum = new Map<number, typeof groups>();
-    for (const g of groups) bySum.set(g.sum, [...(bySum.get(g.sum) ?? []), g]);
-    let chosen: number[][] | null = null;
-    for (const sum of shuffle([...bySum.keys()], rng)) {
-      const pool = shuffle([...bySum.get(sum)!], rng);
-      const taken = new Set<number>();
-      const set: number[][] = [];
-      for (const g of pool) {
-        if (g.cells.some((c) => taken.has(c))) continue;
-        set.push(g.cells);
-        g.cells.forEach((c) => taken.add(c));
-        if (set.length === 3) break;
-      }
-      if (set.length >= 2) {
-        chosen = set;
+  const out: number[][][] = [];
+  const used = new Set(blocked);
+  const want = 1 + (rng() < 0.4 ? 1 : 0);
+  const box = (c: number) => Math.floor(rowOf(c) / 3) * 3 + Math.floor(colOf(c) / 3);
+  for (let att = 0; att < 800 && out.length < want; att++) {
+    const start = Math.floor(rng() * 81);
+    if (used.has(start)) continue;
+    const goalSegs = 2 + (rng() < 0.35 ? 1 : 0);
+    const seg1 = [start];
+    const len1 = 2 + Math.floor(rng() * 2);
+    let ok = true;
+    while (seg1.length < len1) {
+      const last = seg1[seg1.length - 1];
+      const opts = KING[last].filter((n) => !used.has(n) && !seg1.includes(n) && box(n) === box(start));
+      if (!opts.length) {
+        ok = false;
         break;
       }
+      seg1.push(pick(opts, rng));
     }
-    if (!chosen) break;
-    sets.push(chosen);
-    chosen.flat().forEach((c) => blockedLocal.add(c));
-    if (round === 0 && rng() < 0.5) break;
+    if (!ok) continue;
+    const S = seg1.reduce((t, c) => t + sol[c], 0);
+    const segs: number[][] = [seg1];
+    const inLine = new Set<number>(seg1);
+
+    const nextSeg = (): boolean => {
+      if (segs.length >= goalSegs) return true;
+      const lastSeg = segs[segs.length - 1];
+      const last = lastSeg[lastSeg.length - 1];
+      const firsts = KING[last].filter((n) => !used.has(n) && !inLine.has(n) && box(n) !== box(last));
+      for (const first of shuffle(firsts, rng)) {
+        const seg = [first];
+        const grow = (sum: number): boolean => {
+          if (sum === S) {
+            segs.push([...seg]);
+            seg.forEach((c) => inLine.add(c));
+            if (nextSeg()) return true;
+            segs.pop();
+            seg.forEach((c) => inLine.delete(c));
+            return false;
+          }
+          if (sum > S || seg.length >= 4) return false;
+          const l = seg[seg.length - 1];
+          const opts = KING[l].filter((n) => !used.has(n) && !inLine.has(n) && !seg.includes(n) && box(n) === box(first));
+          for (const n of shuffle(opts, rng)) {
+            seg.push(n);
+            if (grow(sum + sol[n])) return true;
+            seg.pop();
+          }
+          return false;
+        };
+        if (grow(sol[first])) return true;
+      }
+      return false;
+    };
+
+    if (!nextSeg()) continue;
+    out.push(segs);
+    segs.flat().forEach((c) => used.add(c));
   }
-  return sets;
+  return out;
 }
 
 function makeQuads(sol: number[], rng: () => number, want: number): Quad[] {

@@ -95,32 +95,13 @@ export function SudokuGame({ onClose }: { onClose: () => void }) {
   const checker = useMemo(() => (puzzle ? makeConflictChecker(puzzle) : null), [puzzle]);
   const conflicts = useMemo(() => (checker ? checker(vals) : []), [checker, vals]);
 
-  // windoku windows and equal-sum regions, looked up per cell
+  // windoku windows, looked up per cell
   const windoku = useMemo(() => {
     const m = new Array<boolean>(81).fill(false);
     if (puzzle?.rules.includes("windoku")) {
       for (const r0 of [1, 5]) for (const c0 of [1, 5]) for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) m[(r0 + a) * 9 + c0 + b] = true;
     }
     return m;
-  }, [puzzle]);
-
-  const eqRegion = useMemo(() => {
-    // per cell: region id (unique per region) and which set it belongs to
-    const region = new Array<number>(81).fill(-1);
-    const setIdx = new Array<number>(81).fill(-1);
-    const first = new Set<number>();
-    let id = 0;
-    puzzle?.equalSums.forEach((set, si) =>
-      set.forEach((cells) => {
-        cells.forEach((c) => {
-          region[c] = id;
-          setIdx[c] = si;
-        });
-        first.add(Math.min(...cells));
-        id++;
-      })
-    );
-    return { region, setIdx, first };
   }, [puzzle]);
 
   const cageOf = useMemo(() => {
@@ -430,30 +411,6 @@ export function SudokuGame({ onClose }: { onClose: () => void }) {
                           className="pointer-events-none absolute left-[4px] top-[2px] font-mono text-[8px] font-semibold leading-none text-ink/70 sm:text-[9px]"
                         >
                           {cage.sum}
-                        </span>
-                      )}
-                      {eqRegion.region[i] >= 0 && (
-                        <span
-                          aria-hidden
-                          className={cn(
-                            "pointer-events-none absolute inset-[4px] border-0 border-dotted",
-                            eqRegion.setIdx[i] === 0 ? "border-sky-500/80" : "border-amber-500/80",
-                            (r === 0 || eqRegion.region[i - 9] !== eqRegion.region[i]) && "border-t-2",
-                            (r === 8 || eqRegion.region[i + 9] !== eqRegion.region[i]) && "border-b-2",
-                            (c === 0 || eqRegion.region[i - 1] !== eqRegion.region[i]) && "border-l-2",
-                            (c === 8 || eqRegion.region[i + 1] !== eqRegion.region[i]) && "border-r-2"
-                          )}
-                        />
-                      )}
-                      {eqRegion.first.has(i) && eqRegion.region[i] >= 0 && (
-                        <span
-                          aria-hidden
-                          className={cn(
-                            "pointer-events-none absolute right-[4px] top-[2px] font-mono text-[9px] font-bold leading-none",
-                            eqRegion.setIdx[i] === 0 ? "text-sky-500" : "text-amber-500"
-                          )}
-                        >
-                          =
                         </span>
                       )}
                       {v ? (

@@ -87,7 +87,7 @@ export type Constraints = {
   sandwiches: Sandwich[];
   littleKillers: LittleKiller[];
   quads: Quad[];
-  equalSums: number[][][]; // each entry: several regions that share one total
+  equalSums: number[][][]; // each entry: one line, as its box-runs in path order; every run has the same total
 };
 
 export type Puzzle = Constraints & {
@@ -141,10 +141,10 @@ export const RULE_INFO: Record<Rule | "classic", { label: string; text: string }
   evenodd: { label: "Even Odd", text: "Circles hold odd digits and squares hold even digits." },
   windoku: { label: "Windoku", text: "The four tinted windows also hold 1–9 once." },
   renban: { label: "Renban", text: "A pink line holds a run of consecutive digits in any order, no repeats." },
-  zipper: { label: "Zipper", text: "Pairs equally far from the centre circle add up to the centre digit." },
+  zipper: { label: "Zipper", text: "On a dashed purple line, pairs of digits equally far from the centre circle add up to the centre digit." },
   sandwich: { label: "Sandwich", text: "The outside clue is the sum of the digits between the 1 and the 9 in that row or column." },
   littlekiller: { label: "Little Killer", text: "The outside clue is the sum of the digits along its arrow's diagonal." },
-  equalsum: { label: "Equal Sum", text: "Every dotted region in a set adds up to the same total." },
+  equalsum: { label: "Equal Sum", text: "On a dashed blue line, the digits inside each 3×3 box add up to the same total in every box." },
   quadruple: { label: "Quadruple", text: "The digits in a circle all appear among the four cells around it." },
 };
 
