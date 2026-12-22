@@ -1,42 +1,42 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { confetti } from "@/lib/confetti";
+import { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
+
+// The game only loads when someone finds it.
+const SudokuGame = dynamic(() => import("@/components/sudoku-game").then((m) => m.SudokuGame), {
+  ssr: false,
+});
 
 const SEQ = ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "b", "a"];
 
-// Konami code: ↑ ↑ ↓ ↓ ← → ← → B A
+/**
+ * Opens the Sudoku Mix game via:
+ *  - the Konami code on a keyboard (↑ ↑ ↓ ↓ ← → ← → B A), or
+ *  - tapping the "Hiro." logo 5 times quickly (works on phones; navbar fires "open-game").
+ */
 export function EasterEgg() {
-  const [show, setShow] = useState(false);
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
 
   useEffect(() => {
     let i = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const onKey = (e: KeyboardEvent) => {
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       i = k === SEQ[i] ? i + 1 : k === SEQ[0] ? 1 : 0;
       if (i === SEQ.length) {
         i = 0;
-        confetti();
-        setShow(true);
-        clearTimeout(timer);
-        timer = setTimeout(() => setShow(false), 4000);
+        setOpen(true);
       }
     };
+    const onOpen = () => setOpen(true);
     window.addEventListener("keydown", onKey);
+    window.addEventListener("open-game", onOpen);
     return () => {
       window.removeEventListener("keydown", onKey);
-      clearTimeout(timer);
+      window.removeEventListener("open-game", onOpen);
     };
   }, []);
 
-  if (!show) return null;
-  return (
-    <div
-      role="status"
-      className="fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-full border border-line bg-bg px-5 py-3 font-mono text-sm shadow-xl shadow-accent/20"
-    >
-      🎮 Achievement unlocked: you found the secret
-    </div>
-  );
+  return open ? <SudokuGame onClose={close} /> : null;
 }
