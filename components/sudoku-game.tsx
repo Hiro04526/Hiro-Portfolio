@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Eraser, Lightbulb, Pencil, SearchCheck, Undo2, X } from "lucide-react";
 import { confetti } from "@/lib/confetti";
-import { type Puzzle, RULE_INFO, findConflicts, generatePuzzle } from "@/lib/sudoku";
+import { type Puzzle, RULE_INFO, generatePuzzle, makeConflictChecker } from "@/lib/sudoku";
+import { OUTSIDE_PAD, OutsideClues, OverLayer, UnderLayer, needsPad } from "@/components/sudoku-layers";
 import { cn } from "@/lib/utils";
 
 const LEVEL_KEY = "sudoku-level";
@@ -91,10 +92,36 @@ export function SudokuGame({ onClose }: { onClose: () => void }) {
     return () => clearInterval(t);
   }, [puzzle, won]);
 
-  const conflicts = useMemo(
-    () => (puzzle ? findConflicts(puzzle.rules, puzzle.cages, puzzle.thermos, vals) : []),
-    [puzzle, vals]
-  );
+  const checker = useMemo(() => (puzzle ? makeConflictChecker(puzzle) : null), [puzzle]);
+  const conflicts = useMemo(() => (checker ? checker(vals) : []), [checker, vals]);
+
+  // windoku windows and equal-sum regions, looked up per cell
+  const windoku = useMemo(() => {
+    const m = new Array<boolean>(81).fill(false);
+    if (puzzle?.rules.includes("windoku")) {
+      for (const r0 of [1, 5]) for (const c0 of [1, 5]) for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) m[(r0 + a) * 9 + c0 + b] = true;
+    }
+    return m;
+  }, [puzzle]);
+
+  const eqRegion = useMemo(() => {
+    // per cell: region id (unique per region) and which set it belongs to
+    const region = new Array<number>(81).fill(-1);
+    const setIdx = new Array<number>(81).fill(-1);
+    const first = new Set<number>();
+    let id = 0;
+    puzzle?.equalSums.forEach((set, si) =>
+      set.forEach((cells) => {
+        cells.forEach((c) => {
+          region[c] = id;
+          setIdx[c] = si;
+        });
+        first.add(Math.min(...cells));
+        id++;
+      })
+    );
+    return { region, setIdx, first };
+  }, [puzzle]);
 
   const cageOf = useMemo(() => {
     const m = new Array<number>(81).fill(-1);
@@ -310,6 +337,7 @@ export function SudokuGame({ onClose }: { onClose: () => void }) {
                 {activeRules.map((r) => (
                   <span key={r} className="chip !border-accent/40 !bg-accent/10 !py-0.5 !text-[11px] !text-accent">
                     {RULE_INFO[r].label}
+                    {puzzle.newRule === r && <b className="ml-1 rounded bg-accent px-1 text-[9px] uppercase text-accent-ink">new</b>}
                   </span>
                 ))}
               </div>
@@ -327,29 +355,15 @@ export function SudokuGame({ onClose }: { onClose: () => void }) {
         </div>
 
         {/* Board */}
-        <div className="relative aspect-square w-full overflow-hidden rounded-lg border-2 border-ink/60 bg-bg">
+        <div className="relative aspect-square w-full">
+          {puzzle && needsPad(puzzle) && <OutsideClues puzzle={puzzle} />}
+          <div
+            className="absolute overflow-hidden rounded-lg border-2 border-ink/60 bg-bg"
+            style={{ inset: puzzle && needsPad(puzzle) ? OUTSIDE_PAD : 0 }}
+          >
           {puzzle ? (
             <>
-              {puzzle.thermos.length > 0 && (
-                <svg viewBox="0 0 9 9" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
-                  {puzzle.thermos.map((t, ti) => {
-                    const pts = t.map((c) => `${colOf(c) + 0.5},${rowOf(c) + 0.5}`).join(" ");
-                    return (
-                      <g key={ti} className="text-accent" opacity="0.38">
-                        <polyline
-                          points={pts}
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="0.26"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                        <circle cx={colOf(t[0]) + 0.5} cy={rowOf(t[0]) + 0.5} r="0.4" fill="currentColor" />
-                      </g>
-                    );
-                  })}
-                </svg>
-              )}
+              <UnderLayer puzzle={puzzle} />
               <div className="relative grid h-full w-full grid-cols-9 grid-rows-9">
                 {vals.map((v, i) => {
                   const r = rowOf(i);
@@ -393,7 +407,9 @@ export function SudokuGame({ onClose }: { onClose: () => void }) {
                                 ? "bg-ink/[0.07]"
                                 : onDiag
                                   ? "bg-accent/[0.09]"
-                                  : ""
+                                  : windoku[i]
+                                    ? "bg-accent/[0.08]"
+                                    : ""
                       )}
                     >
                       {cage && (
@@ -414,6 +430,30 @@ export function SudokuGame({ onClose }: { onClose: () => void }) {
                           className="pointer-events-none absolute left-[4px] top-[2px] font-mono text-[8px] font-semibold leading-none text-ink/70 sm:text-[9px]"
                         >
                           {cage.sum}
+                        </span>
+                      )}
+                      {eqRegion.region[i] >= 0 && (
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "pointer-events-none absolute inset-[4px] border-0 border-dotted",
+                            eqRegion.setIdx[i] === 0 ? "border-sky-500/80" : "border-amber-500/80",
+                            (r === 0 || eqRegion.region[i - 9] !== eqRegion.region[i]) && "border-t-2",
+                            (r === 8 || eqRegion.region[i + 9] !== eqRegion.region[i]) && "border-b-2",
+                            (c === 0 || eqRegion.region[i - 1] !== eqRegion.region[i]) && "border-l-2",
+                            (c === 8 || eqRegion.region[i + 1] !== eqRegion.region[i]) && "border-r-2"
+                          )}
+                        />
+                      )}
+                      {eqRegion.first.has(i) && eqRegion.region[i] >= 0 && (
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "pointer-events-none absolute right-[4px] top-[2px] font-mono text-[9px] font-bold leading-none",
+                            eqRegion.setIdx[i] === 0 ? "text-sky-500" : "text-amber-500"
+                          )}
+                        >
+                          =
                         </span>
                       )}
                       {v ? (
@@ -438,12 +478,14 @@ export function SudokuGame({ onClose }: { onClose: () => void }) {
                   );
                 })}
               </div>
+              <OverLayer puzzle={puzzle} />
             </>
           ) : (
             <div className="grid h-full place-items-center">
               <div className="h-8 w-8 animate-spin rounded-full border-2 border-line border-t-accent" role="status" aria-label="Generating puzzle" />
             </div>
           )}
+          </div>
         </div>
 
         {/* Controls */}
