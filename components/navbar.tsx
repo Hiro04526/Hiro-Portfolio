@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Menu, Moon, Sun, X } from "lucide-react";
 import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
@@ -11,6 +11,19 @@ export function Navbar() {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const { resolvedTheme, setTheme } = useTheme();
+  const taps = useRef({ n: 0, t: 0 });
+
+  // Secret: tap the logo 5 times in quick succession to open the game (works on phones).
+  const onLogoTap = () => {
+    const now = Date.now();
+    const s = taps.current;
+    s.n = now - s.t < 1200 ? s.n + 1 : 1;
+    s.t = now;
+    if (s.n >= 5) {
+      s.n = 0;
+      window.dispatchEvent(new Event("open-game"));
+    }
+  };
 
   useEffect(() => {
     setMounted(true);
@@ -30,7 +43,7 @@ export function Navbar() {
       )}
     >
       <div className="container flex h-16 items-center justify-between">
-        <a href="#top" className="font-display text-lg font-semibold tracking-tight">
+        <a href="#top" onClick={onLogoTap} className="font-display text-lg font-semibold tracking-tight">
           {site.shortName}
           <span className="text-accent">.</span>
         </a>
