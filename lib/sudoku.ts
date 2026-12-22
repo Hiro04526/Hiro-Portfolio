@@ -1,307 +1,51 @@
-// Sudoku engine: infinite, deterministic levels with mixed variant rules.
+// Sudoku engine: infinite, deterministic levels that mix 23 variant rules.
 // Every generated puzzle is proven to have exactly one solution.
 //
-// Rules (on top of classic row / column / box):
-//   diagonal   both main diagonals hold 1-9 once
-//   antiknight cells a chess knight's move apart can't match
-//   killer     dashed cages: digits sum to the cage total, no repeats
-//   thermo     digits strictly increase from the bulb to the tip
+// How a level is made:
+//   1. fill a full grid that obeys the whole-grid rules (diagonal, windoku, anti-*, non-consecutive)
+//   2. read the other rules (cages, lines, dots, clues...) straight off that grid
+//   3. remove givens one at a time, keeping only removals that leave a single solution
 
-export type Rule = "diagonal" | "antiknight" | "killer" | "thermo";
-export type Cage = { cells: number[]; sum: number };
-export type Constraints = {
-  diagonal: boolean;
-  antiknight: boolean;
-  cages: Cage[];
-  thermos: number[][];
-};
-export type Puzzle = {
-  level: number;
-  rules: Rule[];
-  givens: number[]; // 0 = empty
-  solution: number[];
-  cages: Cage[];
-  thermos: number[][];
-};
+import {
+  ALL_RULES,
+  Arrow,
+  Cage,
+  Constraints,
+  DENSE_RULES,
+  Dot,
+  LINE_RULES,
+  LittleKiller,
+  Pair,
+  Puzzle,
+  Quad,
+  Rule,
+  STRUCTURAL,
+  Sandwich,
+  XVMark,
+  emptyConstraints,
+  mulberry32,
+  shuffle,
+  KING,
+  ORTH,
+  rowOf,
+  colOf,
+} from "./sudoku-types";
+import { fillSolution, isUnique } from "./sudoku-solver";
 
-export const RULE_INFO: Record<Rule | "classic", { label: string; text: string }> = {
-  classic: { label: "Classic", text: "Put 1–9 once in every row, column and 3×3 box." },
-  diagonal: { label: "Diagonal", text: "Both long diagonals also hold 1–9 once." },
-  antiknight: { label: "Anti-knight", text: "Cells a chess knight's move apart can't match." },
-  killer: { label: "Killer", text: "Dashed cages: digits add up to the small number and never repeat." },
-  thermo: { label: "Thermo", text: "Digits rise from the round bulb to the tip of the thermometer." },
-};
+export * from "./sudoku-types";
+export { countSolutions, makeConflictChecker, solveAll } from "./sudoku-solver";
 
-// ---------- helpers ----------
-
-export function mulberry32(seed: number) {
-  let a = seed | 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function shuffle<T>(arr: T[], rng: () => number): T[] {
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
-}
-
-const FULL = 0x1ff;
-const MIN_SUM = [0, 1, 3, 6, 10, 15, 21, 28, 36, 45];
-const MAX_SUM = [0, 9, 17, 24, 30, 35, 39, 42, 44, 45];
-
-function pop(m: number): number {
-  m = m - ((m >> 1) & 0x5555);
-  m = (m & 0x3333) + ((m >> 2) & 0x3333);
-  m = (m + (m >> 4)) & 0x0f0f;
-  return (m + (m >> 8)) & 0x1f;
-}
-
-const rowOf = (i: number) => Math.floor(i / 9);
-const colOf = (i: number) => i % 9;
-const boxOf = (i: number) => Math.floor(i / 27) * 3 + Math.floor((i % 9) / 3);
-
-export const KNIGHT: number[][] = Array.from({ length: 81 }, (_, i) => {
-  const r = rowOf(i);
-  const c = colOf(i);
-  const out: number[] = [];
-  for (const [dr, dc] of [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]]) {
-    const rr = r + dr;
-    const cc = c + dc;
-    if (rr >= 0 && rr < 9 && cc >= 0 && cc < 9) out.push(rr * 9 + cc);
-  }
-  return out;
-});
-
-// ---------- solver ----------
-
-class Solver {
-  grid = new Int8Array(81);
-  rowM = new Uint16Array(9);
-  colM = new Uint16Array(9);
-  boxM = new Uint16Array(9);
-  d1 = 0;
-  d2 = 0;
-  cageOf = new Int16Array(81).fill(-1);
-  cageUsed: Uint16Array;
-  cageCur: Int16Array;
-  cageRem: Int8Array;
-  thermoOf = new Int16Array(81).fill(-1);
-  thermoPos = new Int8Array(81);
-  nodes = 0;
-  aborted = false;
-  count = 0;
-  sols: number[][] = [];
-
-  constructor(
-    private cons: Constraints,
-    private nodeLimit: number,
-    private deadline: number
-  ) {
-    const nc = cons.cages.length;
-    this.cageUsed = new Uint16Array(nc);
-    this.cageCur = new Int16Array(nc);
-    this.cageRem = new Int8Array(nc);
-    cons.cages.forEach((cg, ci) => {
-      this.cageRem[ci] = cg.cells.length;
-      for (const cell of cg.cells) this.cageOf[cell] = ci;
-    });
-    cons.thermos.forEach((t, ti) => {
-      t.forEach((cell, pos) => {
-        this.thermoOf[cell] = ti;
-        this.thermoPos[cell] = pos;
-      });
-    });
-  }
-
-  private place(i: number, d: number) {
-    const b = 1 << (d - 1);
-    const r = rowOf(i);
-    const c = colOf(i);
-    this.grid[i] = d;
-    this.rowM[r] |= b;
-    this.colM[c] |= b;
-    this.boxM[boxOf(i)] |= b;
-    if (this.cons.diagonal) {
-      if (r === c) this.d1 |= b;
-      if (r + c === 8) this.d2 |= b;
-    }
-    const ci = this.cageOf[i];
-    if (ci >= 0) {
-      this.cageUsed[ci] |= b;
-      this.cageCur[ci] += d;
-      this.cageRem[ci]--;
-    }
-  }
-
-  private unplace(i: number) {
-    const d = this.grid[i];
-    const b = 1 << (d - 1);
-    const r = rowOf(i);
-    const c = colOf(i);
-    this.grid[i] = 0;
-    this.rowM[r] &= ~b;
-    this.colM[c] &= ~b;
-    this.boxM[boxOf(i)] &= ~b;
-    if (this.cons.diagonal) {
-      if (r === c) this.d1 &= ~b;
-      if (r + c === 8) this.d2 &= ~b;
-    }
-    const ci = this.cageOf[i];
-    if (ci >= 0) {
-      this.cageUsed[ci] &= ~b;
-      this.cageCur[ci] -= d;
-      this.cageRem[ci]++;
-    }
-  }
-
-  private cand(i: number): number {
-    const r = rowOf(i);
-    const c = colOf(i);
-    let m = FULL & ~(this.rowM[r] | this.colM[c] | this.boxM[boxOf(i)]);
-    if (this.cons.diagonal) {
-      if (r === c) m &= ~this.d1;
-      if (r + c === 8) m &= ~this.d2;
-    }
-    if (this.cons.antiknight) {
-      for (const k of KNIGHT[i]) {
-        const v = this.grid[k];
-        if (v) m &= ~(1 << (v - 1));
-      }
-    }
-    if (!m) return 0;
-
-    const ci = this.cageOf[i];
-    if (ci >= 0) {
-      m &= ~this.cageUsed[ci];
-      const rem = this.cageRem[ci];
-      const need = this.cons.cages[ci].sum - this.cageCur[ci];
-      if (rem === 1) {
-        m &= need >= 1 && need <= 9 ? 1 << (need - 1) : 0;
-      } else {
-        let mm = m;
-        while (mm) {
-          const low = mm & -mm;
-          mm ^= low;
-          const d = 32 - Math.clz32(low);
-          const left = need - d;
-          if (left < MIN_SUM[rem - 1] || left > MAX_SUM[rem - 1]) m &= ~low;
-        }
-      }
-      if (!m) return 0;
-    }
-
-    const ti = this.thermoOf[i];
-    if (ti >= 0) {
-      const t = this.cons.thermos[ti];
-      const pos = this.thermoPos[i];
-      const L = t.length;
-      let lo = pos + 1;
-      let hi = 9 - (L - 1 - pos);
-      for (let k = 0; k < L; k++) {
-        if (k === pos) continue;
-        const v = this.grid[t[k]];
-        if (!v) continue;
-        if (k < pos) lo = Math.max(lo, v + (pos - k));
-        else hi = Math.min(hi, v - (k - pos));
-      }
-      if (lo > hi) return 0;
-      m &= ((1 << hi) - 1) & ~((1 << (lo - 1)) - 1);
-    }
-    return m;
-  }
-
-  /** Place the givens; false if they already contradict each other. */
-  load(givens: number[]): boolean {
-    for (let i = 0; i < 81; i++) {
-      const d = givens[i];
-      if (!d) continue;
-      if (!(this.cand(i) & (1 << (d - 1)))) return false;
-      this.place(i, d);
-    }
-    return true;
-  }
-
-  run(limit: number, rng: (() => number) | null, record: boolean) {
-    this.rec(limit, rng, record);
-  }
-
-  private rec(limit: number, rng: (() => number) | null, record: boolean) {
-    if (this.aborted) return;
-    this.nodes++;
-    if (this.nodes > this.nodeLimit) {
-      this.aborted = true;
-      return;
-    }
-    if ((this.nodes & 127) === 0 && performance.now() > this.deadline) {
-      this.aborted = true;
-      return;
-    }
-
-    let best = -1;
-    let bestM = 0;
-    let bestC = 10;
-    for (let i = 0; i < 81; i++) {
-      if (this.grid[i]) continue;
-      const m = this.cand(i);
-      const c = pop(m);
-      if (c === 0) return;
-      if (c < bestC) {
-        best = i;
-        bestM = m;
-        bestC = c;
-        if (c === 1) break;
-      }
-    }
-    if (best < 0) {
-      this.count++;
-      if (record) this.sols.push(Array.from(this.grid));
-      return;
-    }
-
-    const digits: number[] = [];
-    for (let d = 1; d <= 9; d++) if (bestM & (1 << (d - 1))) digits.push(d);
-    if (rng) shuffle(digits, rng);
-    for (const d of digits) {
-      this.place(best, d);
-      this.rec(limit, rng, record);
-      this.unplace(best);
-      if (this.count >= limit || this.aborted) return;
-    }
+const pick = <T>(arr: T[], rng: () => number): T => arr[Math.floor(rng() * arr.length)];
+const orthPairs: [number, number][] = [];
+for (let r = 0; r < 9; r++) {
+  for (let c = 0; c < 9; c++) {
+    const a = r * 9 + c;
+    if (c < 8) orthPairs.push([a, a + 1]);
+    if (r < 8) orthPairs.push([a, a + 9]);
   }
 }
 
-function isUnique(cons: Constraints, givens: number[], deadline: number): boolean {
-  const s = new Solver(cons, 5000, deadline);
-  if (!s.load(givens)) return false;
-  s.run(2, null, false);
-  return s.count === 1 && !s.aborted;
-}
-
-/** Counts solutions (up to `limit`) of a puzzle. Used for verification. */
-export function countSolutions(cons: Constraints, givens: number[], limit = 2, nodeLimit = 2_000_000) {
-  const s = new Solver(cons, nodeLimit, Infinity);
-  if (!s.load(givens)) return { count: 0, aborted: false };
-  s.run(limit, null, false);
-  return { count: s.count, aborted: s.aborted };
-}
-
-function fillSolution(cons: Constraints, rng: () => number): number[] | null {
-  for (let attempt = 0; attempt < 25; attempt++) {
-    const s = new Solver(cons, 30000, Infinity);
-    s.run(1, rng, true);
-    if (s.sols.length) return s.sols[0];
-  }
-  return null;
-}
-
-// ---------- constraint builders (derived from the solution) ----------
+// ---------- constraint builders (all read off the finished grid) ----------
 
 function makeCages(sol: number[], rng: () => number, coverage: number): Cage[] {
   const owner = new Array<number>(81).fill(-1);
@@ -312,24 +56,18 @@ function makeCages(sol: number[], rng: () => number, coverage: number): Cage[] {
     if (owner[start] >= 0) continue;
     const cells = [start];
     const used = new Set([sol[start]]);
-    const goal = 2 + Math.floor(rng() * 3); // 2-4 cells
+    const goal = 2 + Math.floor(rng() * 3);
     while (cells.length < goal) {
       const opts: number[] = [];
       for (const cell of cells) {
-        const r = rowOf(cell);
-        const c = colOf(cell);
-        for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-          const rr = r + dr;
-          const cc = c + dc;
-          if (rr < 0 || rr > 8 || cc < 0 || cc > 8) continue;
-          const n = rr * 9 + cc;
+        for (const n of ORTH[cell]) {
           if (owner[n] < 0 && !cells.includes(n) && !used.has(sol[n]) && !opts.includes(n)) opts.push(n);
         }
       }
       if (!opts.length) break;
-      const pick = opts[Math.floor(rng() * opts.length)];
-      cells.push(pick);
-      used.add(sol[pick]);
+      const p = pick(opts, rng);
+      cells.push(p);
+      used.add(sol[p]);
     }
     if (cells.length < 2) continue;
     cells.sort((a, b) => a - b);
@@ -340,55 +78,407 @@ function makeCages(sol: number[], rng: () => number, coverage: number): Cage[] {
   return cages;
 }
 
-function makeThermos(sol: number[], rng: () => number, want: number): number[][] {
-  const taken = new Set<number>();
-  const thermos: number[][] = [];
-  for (let attempt = 0; attempt < 80 && thermos.length < want; attempt++) {
+/** Grow a path from `start` through king-neighbours; `ok` decides whether a step is allowed. */
+function walk(
+  start: number,
+  goal: number,
+  taken: Set<number>,
+  rng: () => number,
+  ok: (path: number[], n: number) => boolean
+): number[] {
+  const path = [start];
+  while (path.length < goal) {
+    const cur = path[path.length - 1];
+    const opts = KING[cur].filter((n) => !taken.has(n) && !path.includes(n) && ok(path, n));
+    if (!opts.length) break;
+    path.push(pick(opts, rng));
+  }
+  return path;
+}
+
+function claim(taken: Set<number>, cells: number[]) {
+  cells.forEach((c) => taken.add(c));
+}
+
+function makeThermos(sol: number[], rng: () => number, taken: Set<number>, want: number): number[][] {
+  const out: number[][] = [];
+  for (let att = 0; att < 100 && out.length < want; att++) {
     const start = Math.floor(rng() * 81);
     if (taken.has(start)) continue;
-    const path = [start];
-    const goal = 3 + Math.floor(rng() * 4); // 3-6 cells
-    while (path.length < goal) {
-      const cur = path[path.length - 1];
-      const r = rowOf(cur);
-      const c = colOf(cur);
-      const opts: number[] = [];
-      for (let dr = -1; dr <= 1; dr++) {
-        for (let dc = -1; dc <= 1; dc++) {
-          if (!dr && !dc) continue;
-          const rr = r + dr;
-          const cc = c + dc;
-          if (rr < 0 || rr > 8 || cc < 0 || cc > 8) continue;
-          const n = rr * 9 + cc;
-          if (!taken.has(n) && !path.includes(n) && sol[n] > sol[cur]) opts.push(n);
+    const path = walk(start, 3 + Math.floor(rng() * 4), taken, rng, (p, n) => sol[n] > sol[p[p.length - 1]]);
+    if (path.length < 3) continue;
+    claim(taken, path);
+    out.push(path);
+  }
+  return out;
+}
+
+function makeArrows(sol: number[], rng: () => number, taken: Set<number>, want: number): Arrow[] {
+  const out: Arrow[] = [];
+  for (let att = 0; att < 150 && out.length < want; att++) {
+    const bulb = Math.floor(rng() * 81);
+    if (taken.has(bulb) || sol[bulb] < 3) continue;
+    const target = sol[bulb];
+    const path: number[] = [];
+    const inPath = new Set<number>([bulb]);
+    const dfs = (cur: number, sum: number): boolean => {
+      for (const n of shuffle([...KING[cur]], rng)) {
+        if (taken.has(n) || inPath.has(n)) continue;
+        const s = sum + sol[n];
+        if (s > target) continue;
+        path.push(n);
+        inPath.add(n);
+        if (s === target && path.length >= 2) return true;
+        if (path.length < 4 && dfs(n, s)) return true;
+        path.pop();
+        inPath.delete(n);
+      }
+      return false;
+    };
+    if (!dfs(bulb, 0)) continue;
+    claim(taken, [bulb, ...path]);
+    out.push({ bulb, path: [...path] });
+  }
+  return out;
+}
+
+function makePalindromes(sol: number[], rng: () => number, taken: Set<number>, want: number): number[][] {
+  const out: number[][] = [];
+  for (let att = 0; att < 200 && out.length < want; att++) {
+    const center = Math.floor(rng() * 81);
+    if (taken.has(center)) continue;
+    const target = 3 + 2 * Math.floor(rng() * 3);
+    const line = [center];
+    const used = new Set([center]);
+    while (line.length < target) {
+      const l = line[0];
+      const r = line[line.length - 1];
+      const opts: [number, number][] = [];
+      for (const nl of KING[l]) {
+        for (const nr of KING[r]) {
+          if (nl === nr || taken.has(nl) || taken.has(nr) || used.has(nl) || used.has(nr)) continue;
+          if (sol[nl] === sol[nr]) opts.push([nl, nr]);
         }
       }
       if (!opts.length) break;
-      path.push(opts[Math.floor(rng() * opts.length)]);
+      const [nl, nr] = pick(opts, rng);
+      line.unshift(nl);
+      line.push(nr);
+      used.add(nl);
+      used.add(nr);
     }
-    if (path.length < 3) continue;
-    path.forEach((cell) => taken.add(cell));
-    thermos.push(path);
+    if (line.length < 3) continue;
+    claim(taken, line);
+    out.push(line);
   }
-  return thermos;
+  return out;
+}
+
+function makeWhispers(sol: number[], rng: () => number, taken: Set<number>, want: number): number[][] {
+  const out: number[][] = [];
+  for (let att = 0; att < 200 && out.length < want; att++) {
+    const start = Math.floor(rng() * 81);
+    if (taken.has(start)) continue;
+    const path = walk(start, 3 + Math.floor(rng() * 5), taken, rng, (p, n) => Math.abs(sol[n] - sol[p[p.length - 1]]) >= 5);
+    if (path.length < 3) continue;
+    claim(taken, path);
+    out.push(path);
+  }
+  return out;
+}
+
+function makeRenbans(sol: number[], rng: () => number, taken: Set<number>, want: number): number[][] {
+  const out: number[][] = [];
+  for (let att = 0; att < 400 && out.length < want; att++) {
+    const start = Math.floor(rng() * 81);
+    if (taken.has(start)) continue;
+    const goal = 3 + Math.floor(rng() * 3);
+    const path = walk(start, goal, taken, rng, (p, n) => {
+      const vals = p.map((c) => sol[c]);
+      if (vals.includes(sol[n])) return false;
+      return Math.max(...vals, sol[n]) - Math.min(...vals, sol[n]) <= goal - 1;
+    });
+    const vals = path.map((c) => sol[c]);
+    if (path.length < 3 || Math.max(...vals) - Math.min(...vals) !== path.length - 1) continue;
+    claim(taken, path);
+    out.push(path);
+  }
+  return out;
+}
+
+function makeBetweens(sol: number[], rng: () => number, taken: Set<number>, want: number): number[][] {
+  const out: number[][] = [];
+  for (let att = 0; att < 300 && out.length < want; att++) {
+    const a = Math.floor(rng() * 81);
+    if (taken.has(a)) continue;
+    const va = sol[a];
+    const path = [a];
+    const inner = 1 + Math.floor(rng() * 3);
+    let dir = 0;
+    let ok = true;
+    for (let s = 0; s < inner && ok; s++) {
+      const cur = path[path.length - 1];
+      const opts = KING[cur].filter(
+        (n) => !taken.has(n) && !path.includes(n) && sol[n] !== va && (dir === 0 || dir * (sol[n] - va) > 0)
+      );
+      if (!opts.length) {
+        ok = false;
+        break;
+      }
+      const n = pick(opts, rng);
+      if (dir === 0) dir = sol[n] > va ? 1 : -1;
+      path.push(n);
+    }
+    if (!ok) continue;
+    const innerVals = path.slice(1).map((c) => sol[c]);
+    const extreme = dir > 0 ? Math.max(...innerVals) : Math.min(...innerVals);
+    const cur = path[path.length - 1];
+    const ends = KING[cur].filter((n) => !taken.has(n) && !path.includes(n) && dir * (sol[n] - extreme) > 0);
+    if (!ends.length) continue;
+    path.push(pick(ends, rng));
+    claim(taken, path);
+    out.push(path);
+  }
+  return out;
+}
+
+function makeLockouts(sol: number[], rng: () => number, taken: Set<number>, want: number): number[][] {
+  const out: number[][] = [];
+  for (let att = 0; att < 1500 && out.length < want; att++) {
+    const start = Math.floor(rng() * 81);
+    if (taken.has(start)) continue;
+    const path = walk(start, 3 + Math.floor(rng() * 4), taken, rng, () => true);
+    if (path.length < 3) continue;
+    const a = sol[path[0]];
+    const b = sol[path[path.length - 1]];
+    const lo = Math.min(a, b);
+    const hi = Math.max(a, b);
+    if (hi - lo < 4) continue;
+    if (!path.slice(1, -1).every((c) => sol[c] < lo || sol[c] > hi)) continue;
+    claim(taken, path);
+    out.push(path);
+  }
+  return out;
+}
+
+function makeZippers(sol: number[], rng: () => number, taken: Set<number>, want: number): number[][] {
+  const out: number[][] = [];
+  for (let att = 0; att < 300 && out.length < want; att++) {
+    const c = Math.floor(rng() * 81);
+    if (taken.has(c) || sol[c] < 3) continue;
+    const S = sol[c];
+    const pairs = 1 + Math.floor(rng() * 3);
+    const line = [c];
+    const used = new Set([c]);
+    for (let s = 0; s < pairs; s++) {
+      const l = line[0];
+      const r = line[line.length - 1];
+      const opts: [number, number][] = [];
+      for (const nl of KING[l]) {
+        for (const nr of KING[r]) {
+          if (nl === nr || taken.has(nl) || taken.has(nr) || used.has(nl) || used.has(nr)) continue;
+          if (sol[nl] + sol[nr] === S) opts.push([nl, nr]);
+        }
+      }
+      if (!opts.length) break;
+      const [nl, nr] = pick(opts, rng);
+      line.unshift(nl);
+      line.push(nr);
+      used.add(nl);
+      used.add(nr);
+    }
+    if (line.length < 3) continue;
+    claim(taken, line);
+    out.push(line);
+  }
+  return out;
+}
+
+/** Equal-sum lines: one path whose runs inside each 3x3 box (segments, in path order) all share one total. */
+function makeEqualSums(sol: number[], rng: () => number, blocked: Set<number>): number[][][] {
+  const out: number[][][] = [];
+  const used = new Set(blocked);
+  const want = 1 + (rng() < 0.4 ? 1 : 0);
+  const box = (c: number) => Math.floor(rowOf(c) / 3) * 3 + Math.floor(colOf(c) / 3);
+  for (let att = 0; att < 800 && out.length < want; att++) {
+    const start = Math.floor(rng() * 81);
+    if (used.has(start)) continue;
+    const goalSegs = 2 + (rng() < 0.35 ? 1 : 0);
+    const seg1 = [start];
+    const len1 = 2 + Math.floor(rng() * 2);
+    let ok = true;
+    while (seg1.length < len1) {
+      const last = seg1[seg1.length - 1];
+      const opts = KING[last].filter((n) => !used.has(n) && !seg1.includes(n) && box(n) === box(start));
+      if (!opts.length) {
+        ok = false;
+        break;
+      }
+      seg1.push(pick(opts, rng));
+    }
+    if (!ok) continue;
+    const S = seg1.reduce((t, c) => t + sol[c], 0);
+    const segs: number[][] = [seg1];
+    const inLine = new Set<number>(seg1);
+
+    const nextSeg = (): boolean => {
+      if (segs.length >= goalSegs) return true;
+      const lastSeg = segs[segs.length - 1];
+      const last = lastSeg[lastSeg.length - 1];
+      const firsts = KING[last].filter((n) => !used.has(n) && !inLine.has(n) && box(n) !== box(last));
+      for (const first of shuffle(firsts, rng)) {
+        const seg = [first];
+        const grow = (sum: number): boolean => {
+          if (sum === S) {
+            segs.push([...seg]);
+            seg.forEach((c) => inLine.add(c));
+            if (nextSeg()) return true;
+            segs.pop();
+            seg.forEach((c) => inLine.delete(c));
+            return false;
+          }
+          if (sum > S || seg.length >= 4) return false;
+          const l = seg[seg.length - 1];
+          const opts = KING[l].filter((n) => !used.has(n) && !inLine.has(n) && !seg.includes(n) && box(n) === box(first));
+          for (const n of shuffle(opts, rng)) {
+            seg.push(n);
+            if (grow(sum + sol[n])) return true;
+            seg.pop();
+          }
+          return false;
+        };
+        if (grow(sol[first])) return true;
+      }
+      return false;
+    };
+
+    if (!nextSeg()) continue;
+    out.push(segs);
+    segs.flat().forEach((c) => used.add(c));
+  }
+  return out;
+}
+
+function makeQuads(sol: number[], rng: () => number, want: number): Quad[] {
+  const out: Quad[] = [];
+  for (let att = 0; att < 200 && out.length < want; att++) {
+    const r = Math.floor(rng() * 8);
+    const c = Math.floor(rng() * 8);
+    if (out.some((q) => Math.abs(q.r - r) <= 1 && Math.abs(q.c - c) <= 1)) continue;
+    const tl = r * 9 + c;
+    const vals = [...new Set([sol[tl], sol[tl + 1], sol[tl + 9], sol[tl + 10]])];
+    const k = Math.min(vals.length, 2 + Math.floor(rng() * 3));
+    out.push({ r, c, digits: shuffle([...vals], rng).slice(0, k).sort((x, y) => x - y) });
+  }
+  return out;
+}
+
+function makeSandwiches(sol: number[], rng: () => number, want: number): Sandwich[] {
+  const lines: { kind: "row" | "col"; index: number }[] = [];
+  for (let k = 0; k < 9; k++) {
+    lines.push({ kind: "row", index: k });
+    lines.push({ kind: "col", index: k });
+  }
+  return shuffle(lines, rng)
+    .slice(0, want)
+    .map(({ kind, index }) => {
+      const cells = Array.from({ length: 9 }, (_, k) => (kind === "row" ? index * 9 + k : k * 9 + index));
+      const p1 = cells.findIndex((c) => sol[c] === 1);
+      const p9 = cells.findIndex((c) => sol[c] === 9);
+      let sum = 0;
+      for (let j = Math.min(p1, p9) + 1; j < Math.max(p1, p9); j++) sum += sol[cells[j]];
+      return { kind, index, sum };
+    });
+}
+
+function makeLittleKillers(sol: number[], rng: () => number, want: number): LittleKiller[] {
+  const out: LittleKiller[] = [];
+  const seen = new Set<string>();
+  for (let att = 0; att < 200 && out.length < want; att++) {
+    const side = rng() < 0.5 ? "right" : "bottom";
+    const index = Math.floor(rng() * 9);
+    const dir: -1 | 1 = rng() < 0.5 ? -1 : 1;
+    const key = `${side}${index}`; // one clue per edge slot
+    if (seen.has(key)) continue;
+    const cells: number[] = [];
+    let r = side === "right" ? index : 8;
+    let c = side === "right" ? 8 : index;
+    while (r >= 0 && r <= 8 && c >= 0 && c <= 8) {
+      cells.push(r * 9 + c);
+      if (side === "right") {
+        c -= 1;
+        r += dir;
+      } else {
+        r -= 1;
+        c += dir;
+      }
+    }
+    if (cells.length < 3) continue;
+    seen.add(key);
+    out.push({ cells, sum: cells.reduce((t, cell) => t + sol[cell], 0), side, index, dir });
+  }
+  return out;
 }
 
 // ---------- level plan ----------
 
-export function planFor(level: number): { rules: Rule[]; target: number } {
+/** One new variant every level from 4 to 26, in this order. */
+const INTRO_ORDER: Rule[] = [
+  "diagonal",
+  "thermo",
+  "killer",
+  "antiknight",
+  "evenodd",
+  "kropki",
+  "arrow",
+  "windoku",
+  "whisper",
+  "sandwich",
+  "palindrome",
+  "renban",
+  "antiking",
+  "greaterthan",
+  "xv",
+  "consecutive",
+  "nonconsecutive",
+  "quadruple",
+  "littlekiller",
+  "between",
+  "lockout",
+  "zipper",
+  "equalsum",
+];
+
+function compatible(chosen: Rule[], next: Rule): boolean {
+  const all = [...chosen, next];
+  const count = (g: Rule[]) => all.filter((r) => g.includes(r)).length;
+  if (count(STRUCTURAL) > 2) return false;
+  if (count(LINE_RULES) > 2) return false;
+  if (count(DENSE_RULES) > 1) return false;
+  if (all.includes("nonconsecutive") && (all.includes("consecutive") || all.includes("kropki"))) return false;
+  return true;
+}
+
+export function planFor(level: number): { rules: Rule[]; target: number; newRule: Rule | null } {
   const lvl = Math.max(1, Math.floor(level));
-  if (lvl <= 3) return { rules: [], target: [42, 38, 34][lvl - 1] };
-  const pool: Rule[] = ["diagonal", "thermo", "killer", "antiknight"];
-  if (lvl <= 7) return { rules: [pool[lvl - 4]], target: 30 };
+  if (lvl <= 3) return { rules: [], target: [42, 38, 34][lvl - 1], newRule: null };
+  if (lvl <= 3 + INTRO_ORDER.length) {
+    const rule = INTRO_ORDER[lvl - 4];
+    return { rules: [rule], target: 32, newRule: rule };
+  }
 
   const rng = mulberry32(lvl * 104729 + 17);
-  let k = lvl < 20 ? 2 : 3;
-  if (lvl >= 30 && rng() < 0.25) k++;
-  if (lvl >= 24 && rng() < 0.25) k--;
+  let k = lvl < 40 ? 2 : 3;
+  if (lvl >= 70 && rng() < 0.3) k++;
+  if (lvl >= 45 && rng() < 0.2) k--;
   k = Math.max(2, Math.min(4, k));
-  const picked = shuffle([...pool], rng).slice(0, k);
-  const target = Math.max(17, Math.min(30, 33 - 2 * k - Math.floor(lvl / 8)));
-  return { rules: pool.filter((r) => picked.includes(r)), target };
+  const chosen: Rule[] = [];
+  for (const r of shuffle([...ALL_RULES], rng)) {
+    if (chosen.length >= k) break;
+    if (compatible(chosen, r)) chosen.push(r);
+  }
+  const target = Math.max(22, Math.min(30, 34 - 2 * k - Math.floor(lvl / 12)));
+  return { rules: ALL_RULES.filter((r) => chosen.includes(r)), target, newRule: null };
 }
 
 // ---------- generator ----------
@@ -399,32 +489,91 @@ export function generatePuzzle(level: number, budgetMs = 500): Puzzle {
   const rng = mulberry32(lvl * 7919 + 12345);
   let rules = [...plan.rules];
 
-  // 1. a full valid grid under the global rules (retry without anti-knight if that ever fails)
+  // 1. a full grid under the whole-grid rules (drop the hardest one if it can't be filled)
   let solution: number[] | null = null;
   while (!solution) {
-    solution = fillSolution(
-      { diagonal: rules.includes("diagonal"), antiknight: rules.includes("antiknight"), cages: [], thermos: [] },
-      rng
-    );
+    solution = fillSolution(emptyConstraints(rules.filter((r) => STRUCTURAL.includes(r))), rng);
     if (!solution) {
-      if (rules.includes("antiknight")) rules = rules.filter((r) => r !== "antiknight");
-      else if (rules.includes("diagonal")) rules = rules.filter((r) => r !== "diagonal");
-      else throw new Error("could not generate a grid");
+      const drop = (["antiknight", "antiking", "nonconsecutive", "windoku", "diagonal"] as Rule[]).find((r) => rules.includes(r));
+      if (!drop) throw new Error("could not generate a grid");
+      rules = rules.filter((r) => r !== drop);
     }
   }
+  const sol = solution;
+  const has = (r: Rule) => rules.includes(r);
+  const n = (lo: number, hi: number) => lo + Math.floor(rng() * (hi - lo + 1));
 
-  // 2. cages and thermometers read off the solution
-  const cages = rules.includes("killer") ? makeCages(solution, rng, 0.55 + rng() * 0.2) : [];
-  const thermos = rules.includes("thermo") ? makeThermos(solution, rng, 3 + Math.floor(rng() * 3)) : [];
-  const cons: Constraints = {
-    diagonal: rules.includes("diagonal"),
-    antiknight: rules.includes("antiknight"),
-    cages,
-    thermos,
+  // 2. read every other rule off the grid
+  const cons = emptyConstraints(rules);
+  const taken = new Set<number>(); // cells already on a line
+
+  if (has("thermo")) cons.thermos = makeThermos(sol, rng, taken, n(3, 5));
+  if (has("arrow")) cons.arrows = makeArrows(sol, rng, taken, n(2, 4));
+  if (has("whisper")) cons.whispers = makeWhispers(sol, rng, taken, n(2, 3));
+  if (has("palindrome")) cons.palindromes = makePalindromes(sol, rng, taken, n(2, 3));
+  if (has("renban")) cons.renbans = makeRenbans(sol, rng, taken, n(2, 3));
+  if (has("between")) cons.betweens = makeBetweens(sol, rng, taken, n(2, 4));
+  if (has("lockout")) cons.lockouts = makeLockouts(sol, rng, taken, n(1, 3));
+  if (has("zipper")) cons.zippers = makeZippers(sol, rng, taken, n(1, 2));
+  if (has("killer")) cons.cages = makeCages(sol, rng, 0.5 + rng() * 0.2);
+  if (has("equalsum")) {
+    const blocked = new Set<number>([...taken, ...cons.cages.flatMap((c) => c.cells)]);
+    cons.equalSums = makeEqualSums(sol, rng, blocked);
+  }
+  if (has("quadruple")) cons.quads = makeQuads(sol, rng, n(5, 8));
+  if (has("sandwich")) cons.sandwiches = makeSandwiches(sol, rng, n(3, 5));
+  if (has("littlekiller")) cons.littleKillers = makeLittleKillers(sol, rng, n(4, 6));
+  if (has("evenodd")) {
+    const cells = shuffle([...Array(81).keys()], rng).slice(0, n(18, 26));
+    for (const c of cells) cons.parity[c] = sol[c] % 2 === 1 ? 1 : 2;
+  }
+  if (has("kropki")) {
+    cons.kropki = [];
+    for (const [a, b] of orthPairs) {
+      const x = sol[a];
+      const y = sol[b];
+      if (Math.abs(x - y) === 1) cons.kropki.push({ a, b, black: false } as Dot);
+      else if (x === 2 * y || y === 2 * x) cons.kropki.push({ a, b, black: true } as Dot);
+    }
+  }
+  if (has("consecutive")) {
+    cons.consecutive = orthPairs.filter(([a, b]) => Math.abs(sol[a] - sol[b]) === 1).map(([a, b]): Pair => ({ a, b }));
+  }
+  if (has("xv")) {
+    cons.xv = [];
+    for (const [a, b] of orthPairs) {
+      const s = sol[a] + sol[b];
+      if (s === 10 || s === 5) cons.xv.push({ a, b, x: s === 10 } as XVMark);
+    }
+  }
+  if (has("greaterthan")) {
+    cons.greater = shuffle([...orthPairs], rng)
+      .slice(0, n(12, 16))
+      .map(([a, b]): Pair => (sol[a] > sol[b] ? { a, b } : { a: b, b: a }));
+  }
+
+  // a rule whose builder found nothing to draw is dropped, so every rule shown is really in play
+  const empty: Partial<Record<Rule, boolean>> = {
+    thermo: !cons.thermos.length,
+    arrow: !cons.arrows.length,
+    whisper: !cons.whispers.length,
+    palindrome: !cons.palindromes.length,
+    renban: !cons.renbans.length,
+    between: !cons.betweens.length,
+    lockout: !cons.lockouts.length,
+    zipper: !cons.zippers.length,
+    killer: !cons.cages.length,
+    equalsum: !cons.equalSums.length,
+    quadruple: !cons.quads.length,
+    sandwich: !cons.sandwiches.length,
+    littlekiller: !cons.littleKillers.length,
+    evenodd: !cons.parity.some(Boolean),
+    greaterthan: !cons.greater.length,
   };
+  cons.rules = rules.filter((r) => !empty[r]);
 
   // 3. remove givens one at a time, keeping the solution unique
-  const givens = [...solution];
+  const givens = [...sol];
   const deadline = performance.now() + budgetMs;
   let clues = 81;
   for (const i of shuffle([...Array(81).keys()], rng)) {
@@ -435,70 +584,14 @@ export function generatePuzzle(level: number, budgetMs = 500): Puzzle {
     else givens[i] = keep;
   }
 
-  return { level: lvl, rules, givens, solution, cages, thermos };
-}
-
-// ---------- conflict detection for the UI ----------
-
-export function findConflicts(
-  rules: Rule[],
-  cages: Cage[],
-  thermos: number[][],
-  vals: number[]
-): boolean[] {
-  const bad = new Array<boolean>(81).fill(false);
-  const dup = (cells: number[]) => {
-    const seen = new Map<number, number>();
-    for (const c of cells) {
-      const v = vals[c];
-      if (!v) continue;
-      const prev = seen.get(v);
-      if (prev !== undefined) {
-        bad[c] = true;
-        bad[prev] = true;
-      } else seen.set(v, c);
-    }
+  return {
+    ...cons,
+    level: lvl,
+    givens,
+    solution: sol,
+    newRule: plan.newRule && cons.rules.includes(plan.newRule) ? plan.newRule : null,
   };
-
-  for (let u = 0; u < 9; u++) {
-    dup(Array.from({ length: 9 }, (_, k) => u * 9 + k));
-    dup(Array.from({ length: 9 }, (_, k) => k * 9 + u));
-    const br = Math.floor(u / 3) * 3;
-    const bc = (u % 3) * 3;
-    dup(Array.from({ length: 9 }, (_, k) => (br + Math.floor(k / 3)) * 9 + bc + (k % 3)));
-  }
-  if (rules.includes("diagonal")) {
-    dup(Array.from({ length: 9 }, (_, k) => k * 10));
-    dup(Array.from({ length: 9 }, (_, k) => k * 8 + 8));
-  }
-  if (rules.includes("antiknight")) {
-    for (let i = 0; i < 81; i++) {
-      if (!vals[i]) continue;
-      for (const k of KNIGHT[i]) {
-        if (vals[k] === vals[i]) {
-          bad[i] = true;
-          bad[k] = true;
-        }
-      }
-    }
-  }
-  for (const cg of cages) {
-    dup(cg.cells);
-    const filled = cg.cells.filter((c) => vals[c]);
-    const sum = filled.reduce((t, c) => t + vals[c], 0);
-    if ((filled.length === cg.cells.length && sum !== cg.sum) || sum > cg.sum) {
-      for (const c of filled) bad[c] = true;
-    }
-  }
-  for (const t of thermos) {
-    for (let k = 1; k < t.length; k++) {
-      const a = vals[t[k - 1]];
-      const b = vals[t[k]];
-      if (a && b && b <= a) {
-        bad[t[k - 1]] = true;
-        bad[t[k]] = true;
-      }
-    }
-  }
-  return bad;
 }
+
+export type { Constraints, Puzzle };
+export { rowOf, colOf };
