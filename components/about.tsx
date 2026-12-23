@@ -51,8 +51,9 @@ export function About() {
           <div className="mt-6 flex items-start gap-4 rounded-xl border border-line bg-bg p-5">
             <GraduationCap className="mt-0.5 h-5 w-5 shrink-0 text-accent" aria-hidden />
             <div>
-              <p className="font-medium">{education.degree}</p>
-              <p className="text-sm text-muted">{education.school}</p>
+              <p className="font-medium">
+                {education.degree}, {education.school}
+              </p>
               <p className="mt-1 text-sm text-muted">{education.detail}</p>
             </div>
           </div>

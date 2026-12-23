@@ -102,7 +102,7 @@ export const skillGroups = [
 export const education = {
   school: "De La Salle University, Manila",
   degree: "BS Computer Science",
-  detail: "Major in Software Technology · Minor in Data Science",
+  detail: "Major in Software Technology · Minor in Data Science · Graduated December 2026",
 };
 
 // Rotating "now" line under the hero intro. Edit these freely, they're just text.
