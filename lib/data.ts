@@ -15,7 +15,7 @@ export const site = {
     "BS Computer Science graduate from De La Salle University — Software Technology major, Data Science minor. I like turning rough ideas into polished, working software, from the database to the last pixel. Easy to work with, serious about shipping.",
   socials: {
     github: "https://github.com/Hiro04526",
-    linkedin: "", // add your LinkedIn URL to show it
+    linkedin: "https://www.linkedin.com/in/hiro-ishikawa/",
     email: process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? "", // set in .env.local to show a mailto link
   },
 };
