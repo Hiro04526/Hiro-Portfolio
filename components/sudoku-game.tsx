@@ -227,6 +227,7 @@ export function SudokuGame({ onClose }: { onClose: () => void }) {
   // Keyboard support (desktop)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (typeof e.key !== "string") return; // autofill sends keydown without a key
       if (e.key === "Escape") return onClose();
       if (!puzzle) return;
       if (e.key >= "1" && e.key <= "9") return setDigit(Number(e.key));

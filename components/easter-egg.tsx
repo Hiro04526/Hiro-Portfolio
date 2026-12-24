@@ -22,6 +22,8 @@ export function EasterEgg() {
   useEffect(() => {
     let i = 0;
     const onKey = (e: KeyboardEvent) => {
+      // browser autofill fires keydown events with no `key`; ignore those
+      if (typeof e.key !== "string") return;
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       i = k === SEQ[i] ? i + 1 : k === SEQ[0] ? 1 : 0;
       if (i === SEQ.length) {

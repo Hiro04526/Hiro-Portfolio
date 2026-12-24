@@ -55,7 +55,8 @@ export function Contact() {
       confetti();
       setValues({ name: "", email: "", message: "" });
     } catch (err) {
-      console.error("EmailJS error:", err);
+      const e = err as { status?: number; text?: string };
+      console.error("EmailJS error:", e?.status, e?.text ?? err);
       setStatus("error");
     }
   };
@@ -162,7 +163,16 @@ export function Contact() {
               {status === "error" && (
                 <p role="alert" className="mt-5 text-sm text-red-500">
                   Something went wrong sending that. Please try again
-                  {site.socials.email ? ` or email me at ${site.socials.email}` : ""}.
+                  {site.socials.email ? `, email me at ${site.socials.email}` : ""}
+                  {site.socials.linkedin && (
+                    <>
+                      {" "}or message me on{" "}
+                      <a href={site.socials.linkedin} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+                        LinkedIn
+                      </a>
+                    </>
+                  )}
+                  .
                 </p>
               )}
 
